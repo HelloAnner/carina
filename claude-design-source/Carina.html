@@ -1,0 +1,173 @@
+<!DOCTYPE html>
+<html lang="zh">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>Carina — 多专家协同工作空间</title>
+<link rel="preconnect" href="https://fonts.googleapis.com" />
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+<link href="https://fonts.googleapis.com/css2?family=Inter+Tight:wght@400;450;500;600;700&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet" />
+<link rel="stylesheet" href="styles.css" />
+<link rel="stylesheet" href="p0.css" />
+<link rel="stylesheet" href="rich.css" />
+<script src="https://unpkg.com/react@18.3.1/umd/react.development.js" integrity="sha384-hD6/rw4ppMLGNu3tX5cjIb+uRZ7UkRJ6BPkLpg4hAu/6onKUg4lLsHAs9EBPT82L" crossorigin="anonymous"></script>
+<script src="https://unpkg.com/react-dom@18.3.1/umd/react-dom.development.js" integrity="sha384-u6aeetuaXnQ38mYT8rp6sbXaQe3NL9t+IBXmnYxwkUI2Hw4bsp2Wvmx4yRQF1uAm" crossorigin="anonymous"></script>
+<script src="https://unpkg.com/@babel/standalone@7.29.0/babel.min.js" integrity="sha384-m08KidiNqLdpJqLq95G/LEi8Qvjl/xUYll3QILypMoQ65QorJ9Lvtp2RXYGBFj1y" crossorigin="anonymous"></script>
+</head>
+<body>
+<div id="root"></div>
+
+<script>
+const TWEAK_DEFAULTS = /*EDITMODE-BEGIN*/{
+  "accentHue": 258,
+  "darkMode": false
+}/*EDITMODE-END*/;
+</script>
+
+<script type="text/babel" src="data.jsx"></script>
+<script type="text/babel" src="components.jsx"></script>
+<script type="text/babel" src="views.jsx"></script>
+<script type="text/babel" src="studio.jsx"></script>
+<script type="text/babel" src="artifacts.jsx"></script>
+<script type="text/babel" src="enterprise.jsx"></script>
+<script type="text/babel" src="empty.jsx"></script>
+<script type="text/babel" src="rich.jsx"></script>
+<script type="text/babel" src="p0.jsx"></script>
+
+<script type="text/babel">
+const { useState, useEffect } = React;
+
+function TweaksPanel({ open, setOpen, tweaks, setTweaks }) {
+  const hues = [
+    { name: "slate-blue", h: 258 },
+    { name: "neutral-ink", h: 260 },
+    { name: "forest", h: 155 },
+    { name: "ember", h: 35 },
+    { name: "rose", h: 10 },
+    { name: "plum", h: 310 },
+  ];
+  const push = (patch) => {
+    const next = { ...tweaks, ...patch };
+    setTweaks(next);
+    window.parent.postMessage({ type: "__edit_mode_set_keys", edits: patch }, "*");
+  };
+  return (
+    <div className={`tweaks-panel ${open ? "open" : ""}`}>
+      <h3>Tweaks <span className="close" onClick={() => setOpen(false)}>×</span></h3>
+      <div className="tweaks-row">
+        <div className="label">主色</div>
+        <div className="swatch-row">
+          {hues.map((h) => (
+            <div key={h.h}
+              className={`swatch ${tweaks.accentHue === h.h ? "active" : ""}`}
+              title={h.name}
+              style={{ background: `oklch(62% 0.14 ${h.h})` }}
+              onClick={() => push({ accentHue: h.h })} />
+          ))}
+        </div>
+      </div>
+      <div className="tweaks-row">
+        <div className="label">外观</div>
+        <div className="mode-row">
+          <button className={!tweaks.darkMode ? "active" : ""} onClick={() => push({ darkMode: false })}>
+            <Icon name="sun" size={12} /> 浅色
+          </button>
+          <button className={tweaks.darkMode ? "active" : ""} onClick={() => push({ darkMode: true })}>
+            <Icon name="moon" size={12} /> 深色
+          </button>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+function App() {
+  const [view, setView] = useState(() => localStorage.getItem("carina:view") || "chat");
+  const [tweaks, setTweaks] = useState(TWEAK_DEFAULTS);
+  const [tweaksOpen, setTweaksOpen] = useState(false);
+  const [authed, setAuthed] = useState(() => localStorage.getItem("carina:authed") !== "0");
+  const [role, setRole] = useState(() => localStorage.getItem("carina:role") || "admin");
+  const [notifOpen, setNotifOpen] = useState(false);
+  const [paletteOpen, setPaletteOpen] = useState(false);
+  useEffect(() => { window.__openPalette = () => setPaletteOpen(true); }, []);
+  useEffect(() => { localStorage.setItem("carina:authed", authed ? "1" : "0"); }, [authed]);
+  useEffect(() => { localStorage.setItem("carina:role", role); }, [role]);
+
+  useEffect(() => {
+    localStorage.setItem("carina:view", view);
+  }, [view]);
+
+  useEffect(() => {
+    document.documentElement.style.setProperty("--accent-h", tweaks.accentHue);
+    document.documentElement.setAttribute("data-theme", tweaks.darkMode ? "dark" : "light");
+  }, [tweaks]);
+
+  useEffect(() => {
+    window.__setView = setView;
+    const onMsg = (e) => {
+      if (e.data?.type === "__activate_edit_mode") setTweaksOpen(true);
+      if (e.data?.type === "__deactivate_edit_mode") setTweaksOpen(false);
+    };
+    window.addEventListener("message", onMsg);
+    window.parent.postMessage({ type: "__edit_mode_available" }, "*");
+    return () => window.removeEventListener("message", onMsg);
+  }, []);
+
+  if (!authed) {
+    return <Auth onDone={() => setAuthed(true)} />;
+  }
+
+  let main;
+  if (view === "chat") main = <ChatView />;
+  else if (view === "chat-new") main = (
+    <div className="chat-shell view" style={{ display: "flex", flex: 1 }}>
+      <Rail sessions={SESSIONS} />
+      <EmptyChat onStart={() => setView("chat")} />
+    </div>
+  );
+  else if (view === "library") main = (
+    <div className="app" data-screen-label="library" style={{ display: "flex", flex: 1 }}>
+      <LibraryView />
+    </div>
+  );
+  else if (view === "studio") main = <StudioHub goto={(k) => setView("studio-" + k)} />;
+  else if (view === "studio-skill") main = <SkillForge onBack={() => setView("studio")} />;
+  else if (view === "studio-expert") main = <ExpertForge onBack={() => setView("studio")} />;
+  else if (view === "studio-workflow") main = <WorkflowForge onBack={() => setView("studio")} />;
+  else if (view === "admin-experts") main = <AdminExpertsV2 />;
+  else if (view === "admin-mcp") main = <AdminMCP />;
+  else if (view === "admin-workflow") main = <AdminWorkflow />;
+  else if (view === "admin-models") main = <AdminModels />;
+  else if (view === "admin-members") main = <AdminMembers />;
+  else if (view === "admin-enterprise") main = <AdminEnterprise />;
+  else if (view === "admin-skills" || view === "admin-skills-personal") main = <AdminSkills />;
+  else if (view === "admin-audit") main = <AuditLog />;
+  else if (view === "admin-billing") main = <Billing />;
+  else main = <AdminPlaceholder view={view} />;
+
+  return (
+    <div className="app" data-screen-label={view}>
+      <VNav view={view} setView={setView} role={role} setRole={setRole} onLogout={() => setAuthed(false)} />
+      {main}
+      <div className="global-topbar-utility" style={{ position: "fixed", top: 12, right: 16, zIndex: 50, display: "flex", gap: 4, alignItems: "center" }}>
+        <div className="search-trigger" onClick={() => setPaletteOpen(true)}>
+          <Icon name="search" size={13} />
+          <span>搜索或快捷命令…</span>
+          <span className="shortcut">⌘K</span>
+        </div>
+        <button className="util-btn" title="通知" onClick={() => setNotifOpen(!notifOpen)}>
+          <Icon name="bell" size={15} />
+          <span className="badge">3</span>
+        </button>
+      </div>
+      <NotificationCenter open={notifOpen} onClose={() => setNotifOpen(false)} />
+      <CommandPalette open={paletteOpen} onClose={() => setPaletteOpen(false)} />
+      <TweaksPanel open={tweaksOpen} setOpen={setTweaksOpen} tweaks={tweaks} setTweaks={setTweaks} />
+    </div>
+  );
+}
+
+ReactDOM.createRoot(document.getElementById("root")).render(<App />);
+</script>
+</body>
+</html>
